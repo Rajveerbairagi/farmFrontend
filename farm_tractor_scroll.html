@@ -1,0 +1,196 @@
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Georgia',serif;background:#d4c5a0;overflow-x:hidden;color:#1a120b}
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400&display=swap');
+.page{position:relative;height:6000px}
+.sticky-canvas{position:sticky;top:0;width:100%;height:600px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+.bg-layer{position:absolute;inset:0;transition:background 0.6s ease}
+.text-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:40px;pointer-events:none;transition:opacity 0.4s}
+.text-overlay.right{align-items:flex-end;text-align:right}
+.text-overlay.center{align-items:center;text-align:center}
+.text-overlay h1{font-size:clamp(2.5rem,8vw,5rem);font-weight:700;color:#2e7d32;line-height:1;margin-bottom:8px;text-shadow:2px 2px 0 rgba(0,0,0,0.08)}
+.text-overlay h2{font-size:clamp(1.4rem,4vw,2.8rem);font-style:italic;color:#1a120b;line-height:1.2;margin-bottom:6px}
+.text-overlay h3{font-size:1rem;color:#5d4037;letter-spacing:.05em;margin-bottom:4px}
+.text-overlay p{font-size:.95rem;color:#5d4037;font-style:italic;opacity:.8}
+.text-overlay .cta{margin-top:16px;font-size:.75rem;letter-spacing:.2em;text-transform:uppercase;color:#2e7d32;opacity:.7;animation:bounce 2s ease-in-out infinite}
+@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
+.scroll-bar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}
+.scroll-dot{width:8px;height:8px;border-radius:50%;background:rgba(0,0,0,0.15);transition:all .3s}
+.scroll-dot.active{background:#2e7d32;transform:scale(1.3)}
+.blueprint-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(100,180,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(100,180,255,.07) 1px,transparent 1px);background-size:40px 40px;pointer-events:none}
+.plow-rows{position:absolute;inset:0;background:repeating-linear-gradient(170deg,transparent 0,transparent 28px,rgba(90,60,20,.08) 28px,rgba(90,60,20,.08) 32px);pointer-events:none}
+.scene-label{position:absolute;top:12px;right:14px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.45;color:#1a120b}
+</style>
+
+<div class="page" id="page">
+  <div class="sticky-canvas" id="sticky">
+    <div class="bg-layer" id="bg"></div>
+    <div class="plow-rows" id="plowRows" style="opacity:0"></div>
+    <div class="blueprint-grid" id="bpGrid" style="opacity:0"></div>
+    <canvas id="c"></canvas>
+    <div class="text-overlay" id="txt"></div>
+    <div class="scene-label" id="sceneLabel">Scene 1 / 7</div>
+    <div class="scroll-bar" id="dots"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const SCENES = [
+  {bg:'#d4c5a0',html:'<h1>Tractors.</h1><h3>The farmer\'s best guide.</h3><p>You\'ve probably forgotten what fields smell like.</p><div class="cta">Scroll ↓</div>',side:'left',cam:{x:0,y:1.5,z:6},rot:{y:0},lbl:'Scene 1 / 7'},
+  {bg:'#c5dba4',html:'<h2>They\'re kinda like horses...</h2>',side:'right',cam:{x:3,y:2,z:5},rot:{y:.4},lbl:'Scene 2 / 7'},
+  {bg:'#a8cc70',html:'<h2>...except they run on diesel.</h2><p>Saaay what!?</p>',side:'right',cam:{x:-2,y:1.2,z:5.5},rot:{y:.7},lbl:'Scene 3 / 7',plow:true},
+  {bg:'#8bc34a',html:'<h2>They churn through the earth.</h2><p>For realsies!</p>',side:'left',cam:{x:0,y:.4,z:3.8},rot:{y:0},lbl:'Scene 4 / 7',plow:true},
+  {bg:'#6aa520',html:'<h2>Bending nature to human will.</h2><p>Iron meets soil!</p>',side:'right',cam:{x:2,y:3,z:5},rot:{y:1.5},lbl:'Scene 5 / 7'},
+  {bg:'#0d1b2a',html:'<h2 style="color:#4fc3f7;text-shadow:0 0 20px rgba(79,195,247,.4)">The specs &amp; stats.</h2><p style="color:#90caf9">Let\'s get into the nitty gritty...</p>',side:'center',cam:{x:0,y:7,z:3},rot:{y:0,x:.05},lbl:'Scene 6 / 7',bp:true},
+  {bg:'linear-gradient(to bottom,#ff8f00,#e64a19 50%,#4a1505)',html:'<h2 style="color:#fff8e1;font-size:3.5rem;font-style:normal;font-weight:700">Fin.</h2>',side:'center',cam:{x:0,y:1.5,z:8},rot:{y:3.14},lbl:'Scene 7 / 7'}
+];
+
+const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+
+const W = ()=>document.getElementById('sticky').clientWidth;
+const H = ()=>document.getElementById('sticky').clientHeight;
+renderer.setSize(W(),H());
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, W()/H(), 0.1, 200);
+camera.position.set(0,1.5,6);
+
+scene.add(new THREE.AmbientLight(0xfff8e7,.7));
+const sun = new THREE.DirectionalLight(0xffe082,2.5);
+sun.position.set(5,10,5);sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+scene.add(new THREE.DirectionalLight(0x87ceeb,.8).position.set(-5,5,-3)&&sun||new THREE.DirectionalLight(0x87ceeb,.8));
+const fill=new THREE.DirectionalLight(0x87ceeb,.8);fill.position.set(-5,5,-3);scene.add(fill);
+scene.add(new THREE.HemisphereLight(0x8bc34a,0x5d4037,.4));
+
+function mat(col,rough=.4,metal=.2){return new THREE.MeshStandardMaterial({color:col,roughness:rough,metalness:metal})}
+const M={
+  green:mat(0x2e7d32,.4,.3),dkgreen:mat(0x1b5e20,.5,.2),
+  yellow:mat(0xf9a825,.3,.5),black:mat(0x1a1a1a,.9,.05),
+  gray:mat(0x37474f,.6,.4),chrome:mat(0xb0bec5,.15,.95),
+  glass:new THREE.MeshStandardMaterial({color:0x80deea,roughness:.05,metalness:.1,transparent:true,opacity:.4}),
+  exhaust:mat(0x616161,.5,.7),red:mat(0xc62828,.4,.3)
+};
+
+const tractor = new THREE.Group();
+
+function wheel(r,t,wMat,rMat){
+  const g=new THREE.Group();
+  g.add(Object.assign(new THREE.Mesh(new THREE.TorusGeometry(r,t*.42,12,36),wMat),{rotation:{y:Math.PI/2,x:0,z:0}}));
+  for(let i=0;i<10;i++){const a=i/10*Math.PI*2,b=new THREE.Mesh(new THREE.BoxGeometry(.07,t*.5,.12),wMat);b.position.set(0,Math.sin(a)*r,Math.cos(a)*r);b.rotation.x=a;b.rotation.y=Math.PI/2;g.add(b)}
+  const hub=new THREE.Mesh(new THREE.CylinderGeometry(r*.32,r*.32,t*.9,20),rMat);hub.rotation.z=Math.PI/2;g.add(hub);
+  for(let i=0;i<6;i++){const a=i/6*Math.PI*2,s=new THREE.Mesh(new THREE.BoxGeometry(t*.8,r*.5,.06),rMat);s.rotation.x=a;s.rotation.y=Math.PI/2;g.add(s)}
+  const cap=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,t*1.05,14),M.yellow);cap.rotation.z=Math.PI/2;g.add(cap);
+  return g;
+}
+
+const rwL=wheel(.72,.38,M.black,M.gray);rwL.position.set(-.88,.72,-.55);tractor.add(rwL);
+const rwR=wheel(.72,.38,M.black,M.gray);rwR.position.set(.88,.72,-.55);tractor.add(rwR);
+const fwL=wheel(.38,.22,M.black,M.gray);fwL.position.set(-.52,.38,1.35);tractor.add(fwL);
+const fwR=wheel(.38,.22,M.black,M.gray);fwR.position.set(.52,.38,1.35);tractor.add(fwR);
+const wheels=[rwL,rwR,fwL,fwR];
+
+function addBox(w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;tractor.add(m);return m}
+addBox(1.4,.75,1.9,M.green,0,1.05,-.15);
+addBox(1.0,.6,1.5,M.dkgreen,0,1.18,1.1);
+addBox(.95,.55,.06,M.gray,0,1.18,2.18);
+for(let i=-2;i<=2;i++){const b=new THREE.Mesh(new THREE.BoxGeometry(.04,.5,.08),M.chrome);b.position.set(i*.16,1.18,2.21);tractor.add(b)}
+[-0.3,0.3].forEach(x=>{const hl=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,.06,14),new THREE.MeshStandardMaterial({color:0xfff9c4,emissive:0xffee58,emissiveIntensity:.7,roughness:.1}));hl.rotation.x=Math.PI/2;hl.position.set(x,1.1,2.22);tractor.add(hl)});
+[-1,1].forEach(s=>{const f=new THREE.Mesh(new THREE.TorusGeometry(.78,.11,8,18,Math.PI),M.green);f.rotation.z=s*Math.PI/2;f.rotation.y=Math.PI/2;f.position.set(s*.88,.72,-.45);tractor.add(f)});
+addBox(1.28,.85,1.18,M.green,0,2.07,-.2);
+const fw=new THREE.Mesh(new THREE.BoxGeometry(1.0,.65,.03),M.glass);fw.position.set(0,2.07,.41);tractor.add(fw);
+const rw=new THREE.Mesh(new THREE.BoxGeometry(.95,.6,.03),M.glass);rw.position.set(0,2.07,-.82);tractor.add(rw);
+[-0.645,0.645].forEach(x=>{const sw=new THREE.Mesh(new THREE.BoxGeometry(.03,.55,.85),M.glass);sw.position.set(x,2.1,-.2);tractor.add(sw)});
+addBox(1.35,.1,1.25,M.dkgreen,0,2.56,-.2);
+const exh=new THREE.Mesh(new THREE.CylinderGeometry(.055,.07,1.1,12),M.exhaust);exh.position.set(-.35,2.0,1.05);tractor.add(exh);
+const ecap=new THREE.Mesh(new THREE.CylinderGeometry(.1,.06,.12,12),M.exhaust);ecap.position.set(-.35,2.6,1.05);tractor.add(ecap);
+const axle=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,1.2,10),M.chrome);axle.rotation.z=Math.PI/2;axle.position.set(0,.38,1.35);tractor.add(axle);
+addBox(1.1,.15,.12,M.yellow,0,.85,2.18);
+addBox(.45,.09,.38,M.black,0,1.71,-.08);
+const stw=new THREE.Mesh(new THREE.TorusGeometry(.15,.025,8,22),M.black);stw.rotation.x=Math.PI/3;stw.position.set(0,2.0,.22);tractor.add(stw);
+addBox(1.2,.1,.12,M.gray,0,.65,-1.1);
+[-0.45,0.45].forEach(x=>{const a=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.55,8),M.gray);a.rotation.x=Math.PI/4;a.position.set(x,.7,-1.18);tractor.add(a)});
+
+tractor.position.y = -.72;
+scene.add(tractor);
+
+const dots=document.getElementById('dots');
+SCENES.forEach((_,i)=>{const d=document.createElement('div');d.className='scroll-dot'+(i===0?' active':'');d.id='dot'+i;dots.appendChild(d)});
+
+let curScene=-1,wheelVel=0,lastY=0,animId,dustT=0;
+const camPos={x:0,y:1.5,z:6},camRot={x:0,y:0};
+const tractRot={x:0,y:0},tractPos={x:0,y:-.72,z:0};
+
+function lerp(a,b,t){return a+(b-a)*t}
+
+function setScene(i){
+  if(i===curScene)return;
+  curScene=i;
+  const s=SCENES[i];
+  const bg=document.getElementById('bg');
+  bg.style.background=s.bg;
+  const t=document.getElementById('txt');
+  t.innerHTML=s.html;
+  t.className='text-overlay'+(s.side==='right'?' right':s.side==='center'?' center':'');
+  document.getElementById('sceneLabel').textContent=s.lbl;
+  document.getElementById('plowRows').style.opacity=s.plow?'1':'0';
+  document.getElementById('bpGrid').style.opacity=s.bp?'1':'0';
+  SCENES.forEach((_,j)=>{const d=document.getElementById('dot'+j);if(d)d.className='scroll-dot'+(j===i?' active':'')});
+}
+
+let tCamX=0,tCamY=1.5,tCamZ=6,tRotY=0,tRotX=0,tTractY=0,tTractZ=0,tTractRotY=0;
+
+function onScroll(){
+  const page=document.getElementById('page');
+  const maxScroll=page.scrollHeight-window.innerHeight;
+  const prog=Math.min(window.scrollY/maxScroll,1);
+  const si=Math.min(Math.floor(prog*SCENES.length),SCENES.length-1);
+  setScene(si);
+  const p=prog*SCENES.length-si;
+  const s=SCENES[si];
+  tCamX=s.cam.x;tCamY=s.cam.y;tCamZ=s.cam.z;
+  tRotY=s.rot.y|0;tRotX=s.rot.x||0;
+  if(si===4){tTractY=0.5;tTractZ=0;}
+  else if(si===6){tTractZ=-6;tTractY=-.5;}
+  else{tTractY=-.72;tTractZ=0;}
+  tTractRotY=s.rot.y||0;
+  const dY=window.scrollY-lastY;
+  wheelVel=dY*.015;lastY=window.scrollY;
+}
+
+window.addEventListener('scroll',onScroll,{passive:true});
+
+function animate(t){
+  animId=requestAnimationFrame(animate);
+  camera.position.x=lerp(camera.position.x,tCamX,.08);
+  camera.position.y=lerp(camera.position.y,tCamY,.08);
+  camera.position.z=lerp(camera.position.z,tCamZ,.08);
+  camera.rotation.x=lerp(camera.rotation.x,tRotX,.06);
+  tractor.rotation.y=lerp(tractor.rotation.y,tTractRotY,.07);
+  tractor.position.y=lerp(tractor.position.y,tTractY,.06);
+  tractor.position.z=lerp(tractor.position.z,tTractZ,.05);
+  wheelVel*=.9;
+  wheels.forEach(w=>w.rotation.z-=wheelVel);
+  tractor.position.y+=Math.sin(t*.0015)*.0005;
+  camera.lookAt(tractor.position.x,tractor.position.y+1,tractor.position.z);
+  renderer.render(scene,camera);
+}
+animate(0);
+
+new ResizeObserver(()=>{
+  const w=W(),h=H();
+  renderer.setSize(w,h);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+}).observe(document.getElementById('sticky'));
+
+setScene(0);
+</script>
